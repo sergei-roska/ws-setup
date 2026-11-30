@@ -151,21 +151,27 @@ ENVIRONMENT VARIABLES:
 ## AI Limits Desktop Widget
 
 Module `ai-limits` installs a GNOME Shell extension (`ai-limits@local`) that
-shows Claude and Codex usage on the desktop: 5h and weekly windows (the bar
-shows what is left), Codex reset credits with a "Use reset" button, and a
-"Handshake" button per account that starts an idle 5h window with a minimal
-request.
+shows Claude, Codex and Google (Antigravity) usage on the desktop: 5h and
+weekly windows (the bar shows what is left), Codex reset credits with a
+"Use reset" button, and a "Handshake" button for Claude and Codex that starts
+an idle 5h window with a minimal request. Google quotas are read from the
+local server of an `agy` you run yourself (no extra processes, no tokens);
+while agy is closed the widget keeps the last known values.
 
 - Sources: `gnome-extensions/ai-limits@local/` (extension loader, `ui.js`,
   stylesheet, and the Python collector `ai_limits.py`). Settings:
   `config/ai-limits.conf`.
-- Dependencies installed when missing: `python3`, Claude Code CLI, Codex CLI.
+- Dependencies installed when missing: `python3`, Claude Code CLI, Codex CLI,
+  Antigravity CLI (`agy`).
   A GNOME desktop is required; without `gnome-shell` the module is skipped.
 - The module copies the files to `~/.local/share/gnome-shell/extensions/`,
   links `~/.local/bin/ai-limits` (`ai-limits show` prints the same data in a
   terminal), and enables the extension (it also turns off the global
   `disable-user-extensions` switch).
-- Sign in once: `claude auth login` and `codex login`.
+- Sign in once: `claude auth login`, `codex login`, and start `agy` once.
+- On a fresh machine the widget just waits: each account shows what to do
+  ("not signed in, run: ...") and fills in on the next poll (every 3 minutes)
+  after you sign in; offline it keeps the last data marked as stale.
 - First install: log out and back in. Later runs update the files in place
   and the widget reloads `ui.js` and the stylesheet without a re-login
   (changes to the small loader `extension.js` still need one).

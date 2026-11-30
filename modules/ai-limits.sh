@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Module: ai-limits - GNOME desktop widget with Claude and Codex usage limits.
 #
-# Installs the dependencies (Claude Code CLI, Codex CLI, python3), copies the
+# Installs the dependencies (Claude Code CLI, Codex CLI, Antigravity CLI agy,
+# python3), copies the
 # extension into ~/.local/share/gnome-shell/extensions, links the collector as
 # ~/.local/bin/ai-limits and enables the extension. Re-running it updates the
 # files in place; the running extension reloads ui.js and stylesheet.css live.
@@ -91,6 +92,7 @@ PY
       || log_warning "Claude is not signed in: run 'claude auth login'"
     [[ -f "$HOME/.codex/auth.json" ]] \
       || log_warning "Codex is not signed in: run 'codex login'"
+    log "Google quotas show while agy runs (sign in on its first start); otherwise the last known values"
 
     if gnome-extensions info "$AI_LIMITS_UUID" 2>/dev/null | grep -qE 'State: (ACTIVE|ENABLED)'; then
       log "Widget is running: ui.js and stylesheet.css reload live, an extension.js change needs a re-login"
@@ -108,11 +110,12 @@ PY
   fi
 
   # The CLI installers put their binaries here.
-  export PATH="$HOME/.local/bin:$PATH"
+  export PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 
   install_apt_package python3
   _ai_limits_install_cli claude "$CLAUDE_INSTALL_URL" bash
   _ai_limits_install_cli codex "$CODEX_INSTALL_URL" sh
+  _ai_limits_install_cli agy "$AGY_INSTALL_URL" bash
 
   _ai_limits_check_shell_version
   _ai_limits_copy_files

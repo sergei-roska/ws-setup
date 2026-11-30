@@ -23,8 +23,8 @@ const RESULT_SECONDS = 10;
 const HANDSHAKE_RECHECK_SECONDS = 20;
 const MARGIN = 32;
 
-const BAR_WIDTH = 102;
-const LABEL_WIDTH = 56;
+const BAR_WIDTH = 84;
+const LABEL_WIDTH = 74;
 const PERCENT_WIDTH = 40;
 const TIME_WIDTH = 66;
 

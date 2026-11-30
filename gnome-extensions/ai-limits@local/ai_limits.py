@@ -24,6 +24,7 @@ import json
 import os
 import select
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,13 @@ CLAUDE_HANDSHAKE_MODEL = "haiku"
 # Same model and effort as the codex-agent-control-plane account handshake.
 CODEX_HANDSHAKE_MODEL = "gpt-6.1-sol"
 CODEX_HANDSHAKE_EFFORT = "low"
+HANDSHAKE_PROVIDERS = ("claude", "codex")
+
+# Google (Antigravity): read from the local language server of a running agy.
+AGY_BINARY = HOME / ".gemini" / "bin" / "agy"
+AGY_DAEMON_DIR = HOME / ".gemini" / "antigravity" / "daemon"
+LS_SERVICE = "exa.language_server_pb.LanguageServerService"
+LS_TIMEOUT = 4
 
 WINDOW_LABELS = {300: "5h", 10080: "week"}
 
@@ -273,8 +281,12 @@ def collect_claude(cached) -> dict:
         if any((w.get("used_percent") or 0) >= 100 for w in p["windows"]):
             p["limit_reached"] = "rate_limit_reached"
         return p
+    except FileNotFoundError:
+        error = "not signed in, run: claude auth login"
     except urllib.error.HTTPError as exc:
-        error = f"HTTP {exc.code}"
+        error = "sign-in rejected, run: claude auth login" if exc.code == 401 else f"HTTP {exc.code}"
+    except urllib.error.URLError:
+        error = "offline, will retry"
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         error = short_error(exc)
 
@@ -476,6 +488,10 @@ def collect_codex(cached) -> dict:
         return codex_from_rate_limits(rpc.request("account/rateLimits/read", {}))
     except (OSError, ValueError, RuntimeError) as exc:
         error = short_error(exc)
+        if "authentication required" in error or "not logged in" in error.lower():
+            error = "not signed in, run: codex login"
+        elif "binary not found" in error:
+            error = "Codex CLI not installed"
     finally:
         if rpc:
             rpc.close()
@@ -491,6 +507,178 @@ def collect_codex(cached) -> dict:
         if best is not cached and best.get("resets") is None:
             best["resets"] = cached.get("resets")
     return drop_passed_resets(mark_fallback(best, error))
+
+
+# ---------------------------------------------------------------- Google
+
+
+def agy_installed() -> bool:
+    return AGY_BINARY.exists() or shutil.which("agy") is not None
+
+
+def _loopback_listen_ports(pid: str) -> list:
+    """Ports a process listens on at 127.0.0.1 or ::1 (pure /proc, no tools)."""
+    inodes = set()
+    try:
+        for fd in os.listdir(f"/proc/{pid}/fd"):
+            try:
+                link = os.readlink(f"/proc/{pid}/fd/{fd}")
+            except OSError:
+                continue
+            if link.startswith("socket:["):
+                inodes.add(link[8:-1])
+    except OSError:
+        return []
+    ports = []
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            f = row.split()
+            if len(f) < 10 or f[3] != "0A" or f[9] not in inodes:
+                continue
+            addr, port = f[1].split(":")
+            if addr in ("0100007F", "00000000000000000000000001000000"):
+                ports.append(int(port, 16))
+    return ports
+
+
+def agy_endpoints() -> list:
+    """Local language-server endpoints of an Antigravity that is already running.
+
+    Never starts anything: the agy CLI (and the IDE) serve the language-server
+    API on loopback ports while they run; the IDE hub also writes its ports and
+    CSRF token to ~/.gemini/antigravity/daemon/hub_*.json.
+    """
+    endpoints = []
+    for f in sorted(AGY_DAEMON_DIR.glob("hub_*.json")):
+        try:
+            hub = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if not hub.get("pid") or not Path(f"/proc/{hub['pid']}").exists():
+            continue
+        csrf = hub.get("csrfToken")
+        if hub.get("httpPort"):
+            endpoints.append(("http", int(hub["httpPort"]), csrf))
+        if hub.get("httpsPort"):
+            endpoints.append(("https", int(hub["httpsPort"]), csrf))
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            comm = Path(f"/proc/{pid}/comm").read_text().strip()
+        except OSError:
+            continue
+        if comm != "agy" and not comm.startswith("language_server"):
+            continue
+        csrf = None
+        try:
+            args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            if b"--csrf_token" in args:
+                csrf = args[args.index(b"--csrf_token") + 1].decode()
+        except (OSError, IndexError, UnicodeDecodeError):
+            pass
+        for port in _loopback_listen_ports(pid):
+            endpoints.append(("http", port, csrf))
+            endpoints.append(("https", port, csrf))
+    return endpoints
+
+
+def ls_call(endpoint, method: str) -> dict:
+    scheme, port, csrf = endpoint
+    headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+    if csrf:
+        headers["X-Codeium-Csrf-Token"] = csrf
+    handlers = [urllib.request.ProxyHandler({})]
+    if scheme == "https":
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE  # loopback self-signed certificate
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    req = urllib.request.Request(f"{scheme}://127.0.0.1:{port}/{LS_SERVICE}/{method}",
+                                 data=b"{}", headers=headers)
+    with urllib.request.build_opener(*handlers).open(req, timeout=LS_TIMEOUT) as resp:
+        return json.load(resp)
+
+
+def google_group_label(name: str) -> str:
+    name = name.strip()
+    for suffix in (" Models", " models"):
+        name = name.removesuffix(suffix)
+    return name.replace(" and ", "/") or "models"
+
+
+def google_window_label(window) -> str:
+    w = str(window or "").lower()
+    if "week" in w:
+        return "week"
+    if "day" in w:
+        return "day"
+    if "hour" in w or "5" in w:
+        return "5h"
+    return w or "window"
+
+
+def google_from_quota(summary: dict, status) -> dict:
+    p = provider("google", "Google")
+    tier = ((status or {}).get("userStatus") or {}).get("userTier") or {}
+    p["plan"] = (tier.get("id") or "").removesuffix("-tier") or None
+    minutes = {"5h": 300, "day": 1440, "week": 10080}
+    for group in (summary.get("response") or {}).get("groups") or []:
+        name = google_group_label(group.get("displayName") or "")
+        buckets = group.get("buckets") or []
+        for b in buckets:
+            wl = google_window_label(b.get("window"))
+            reset = iso_to_unix(b.get("resetTime"))
+            frac = b.get("remainingFraction")
+            # proto3 JSON omits zero values: no fraction but a reset time means 0 left.
+            used = None if frac is None and reset is None else round((1 - float(frac or 0)) * 100, 1)
+            p["windows"].append({
+                "key": b.get("bucketId") or name,
+                "label": name if len(buckets) == 1 else f"{name} {wl}",
+                "used_percent": used,
+                "resets_at": reset,
+                "window_minutes": minutes.get(wl),
+            })
+    if not p["windows"]:
+        raise RuntimeError("no quota buckets in the response")
+    if any((w["used_percent"] or 0) >= 100 for w in p["windows"]):
+        p["limit_reached"] = "rate_limit_reached"
+    p["fetched_at"] = now()
+    p["status"] = "ok"
+    return p
+
+
+def collect_google(cached):
+    """Quotas from a running Antigravity; otherwise the last known values."""
+    if not agy_installed() and not cached:
+        return None
+    error = "agy not running"
+    for endpoint in agy_endpoints():
+        try:
+            summary = ls_call(endpoint, "RetrieveUserQuotaSummary")
+        except (OSError, ValueError):
+            continue
+        try:
+            status = ls_call(endpoint, "GetUserStatus")
+        except (OSError, ValueError):
+            status = None
+        try:
+            p = google_from_quota(summary, status)
+        except (RuntimeError, TypeError, ValueError) as exc:
+            error = short_error(exc)
+            break
+        if not p["plan"] and cached:
+            p["plan"] = cached.get("plan")
+        return p
+    if not cached or not cached.get("fetched_at"):
+        p = provider("google", "Google")
+        p["error"] = "start agy once to load quotas"
+        return p
+    return drop_passed_resets(mark_fallback(dict(cached), error))
 
 
 # ---------------------------------------------------------------- commands
@@ -519,8 +707,11 @@ def handshake_state(p: dict) -> dict:
 def collect() -> dict:
     cache = load_cache()
     providers = [collect_claude(cache.get("claude")), collect_codex(cache.get("codex"))]
+    google = collect_google(cache.get("google"))
+    if google:
+        providers.append(google)
     for p in providers:
-        p["handshake"] = handshake_state(p)
+        p["handshake"] = handshake_state(p) if p["id"] in HANDSHAKE_PROVIDERS else None
         p["notice"] = claude_notice() if p["id"] == "claude" else None
     state = {"version": 1, "generated_at": now(), "providers": providers}
     save_state(state)
