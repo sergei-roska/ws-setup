@@ -66,6 +66,7 @@ register_module  brew         "prereqs"
 register_module  terminus     "php composer"
 register_module  shell        ""
 register_module  apps-apt     "prereqs"
+register_module  ai-limits    "prereqs"
 register_module  summary      ""
 
 # === Load all module files (defines mod::* functions) =========================

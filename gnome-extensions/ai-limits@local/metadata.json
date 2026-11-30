@@ -1,0 +1,7 @@
+{
+  "uuid": "ai-limits@local",
+  "name": "AI Limits",
+  "description": "Desktop widget showing Claude and Codex subscription usage limits (5h and weekly windows) and Codex reset credits.",
+  "shell-version": ["50"],
+  "version": 1
+}

@@ -11,7 +11,7 @@ mod::summary() {
   echo
   echo "Next Steps:"
   echo "  1. Restart your terminal or run: source ~/.bashrc"
-  echo "  2. Log out and back in for Docker group membership"
+  echo "  2. Log out and back in (Docker group membership, AI Limits desktop widget)"
   echo "  3. Add your SSH keys to GitHub/Bitbucket/Pantheon:"
   echo "     - GitHub:    https://github.com/settings/ssh/new"
   echo "     - Bitbucket: https://bitbucket.org/account/settings/ssh-keys/"
