@@ -17,6 +17,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const DEFAULT_INTERVAL_SECONDS = 180;
 const COLLECTOR_TIMEOUT_SECONDS = 60;
+// A handshake runs a CLI request (agy loads its MCP servers first); the collector caps it at 90 s.
+const HANDSHAKE_TIMEOUT_SECONDS = 150;
 const TICK_SECONDS = 30;
 const CONFIRM_SECONDS = 5;
 const RESULT_SECONDS = 10;
@@ -486,7 +488,7 @@ export class AiLimitsUi {
     // -----------------------------------------------------------------------
     // Collector processes
 
-    _run(args) {
+    _run(args, timeoutSeconds = COLLECTOR_TIMEOUT_SECONDS) {
         // Resolves to {ok, stdout, reason}; never rejects.
         const cancellable = this._cancellable;
         const argv = [...this._collector, ...args];
@@ -509,7 +511,7 @@ export class AiLimitsUi {
             const entry = {proc, timeoutId: 0, timedOut: false};
             this._running.add(entry);
             entry.timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
-                COLLECTOR_TIMEOUT_SECONDS, () => {
+                timeoutSeconds, () => {
                     entry.timeoutId = 0;
                     entry.timedOut = true;
                     proc.force_exit();
@@ -633,7 +635,7 @@ export class AiLimitsUi {
         this._hs.set(providerId, {phase: 'running', text: '', ok: true, resultId: 0});
         this._render();
 
-        const result = await this._run(['handshake', providerId]);
+        const result = await this._run(['handshake', providerId], HANDSHAKE_TIMEOUT_SECONDS);
         if (cancellable.is_cancelled())
             return;
 

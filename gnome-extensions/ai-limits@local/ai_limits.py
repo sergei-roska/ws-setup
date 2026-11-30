@@ -6,7 +6,8 @@ Commands:
   show                         Collect and print a human-readable summary.
   codex-reset [--credit-id ID] Redeem one Codex rate-limit reset credit.
                                Irreversible: spends a real credit.
-  handshake claude|codex       Start an idle 5h window with a minimal request.
+  handshake claude|codex|google
+                               Start an idle 5h window with a minimal request.
                                Does nothing (no request) while the window runs.
 
 Sources:
@@ -56,7 +57,12 @@ CLAUDE_HANDSHAKE_MODEL = "haiku"
 # Same model and effort as the codex-agent-control-plane account handshake.
 CODEX_HANDSHAKE_MODEL = "gpt-6.1-sol"
 CODEX_HANDSHAKE_EFFORT = "low"
-HANDSHAKE_PROVIDERS = ("claude", "codex")
+HANDSHAKE_PROVIDERS = ("claude", "codex", "google")
+# Google: the cheapest model of each quota group. agy loads every configured MCP
+# server per run and has no switch to skip them, so a handshake is a heavy but
+# short, on-demand run, and only for groups whose 5h window is idle.
+GOOGLE_HANDSHAKE_MODELS = {"Gemini": "gemini-3.8-flash-low", "Claude/GPT": "gpt-oss-120b-medium"}
+GOOGLE_HANDSHAKE_DIR = CACHE_DIR / "google-handshake"
 
 # Google (Antigravity): read from the local language server of a running agy.
 AGY_BINARY = HOME / ".gemini" / "bin" / "agy"
@@ -642,6 +648,7 @@ def google_from_quota(summary: dict, status) -> dict:
                 "used_percent": used,
                 "resets_at": reset,
                 "window_minutes": minutes.get(wl),
+                "group": name,
             })
     if not p["windows"]:
         raise RuntimeError("no quota buckets in the response")
@@ -696,7 +703,36 @@ def five_hour_running(windows: list) -> bool:
     return bool(w and w.get("resets_at") and w["resets_at"] > now())
 
 
+def google_five_hour(windows: list) -> list:
+    return [w for w in windows or [] if w.get("window_minutes") == 300]
+
+
+def google_idle_groups(windows: list) -> list:
+    """Quota groups with a known handshake model and an idle (not running) 5h window."""
+    groups = []
+    for w in google_five_hour(windows):
+        group = w.get("group") or w.get("label")
+        running = bool(w.get("resets_at") and w["resets_at"] > now())
+        if group in GOOGLE_HANDSHAKE_MODELS and not running and group not in groups:
+            groups.append(group)
+    return groups
+
+
+def google_handshake_state(p: dict) -> dict:
+    if not p.get("windows"):
+        return {"available": False, "reason": "no usage data"}
+    if not google_five_hour(p["windows"]):
+        return {"available": False, "reason": "no 5h window on this plan"}
+    if not agy_installed():
+        return {"available": False, "reason": "agy not installed"}
+    if not google_idle_groups(p["windows"]):
+        return {"available": False, "reason": "5h window is running"}
+    return {"available": True, "reason": None}
+
+
 def handshake_state(p: dict) -> dict:
+    if p["id"] == "google":
+        return google_handshake_state(p)
     if not p.get("windows"):
         return {"available": False, "reason": "no usage data"}
     if five_hour_running(p["windows"]):
@@ -718,12 +754,12 @@ def collect() -> dict:
     return state
 
 
-def run_quiet(argv: list, env=None) -> None:
-    """Run a CLI in a throwaway directory; raise with a short reason on failure."""
+def run_quiet(argv: list, env=None, cwd=None) -> None:
+    """Run a CLI in a throwaway (or the given) directory; raise with a short reason on failure."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="handshake-", dir=CACHE_DIR) as cwd:
+    with tempfile.TemporaryDirectory(prefix="handshake-", dir=CACHE_DIR) as scratch:
         try:
-            proc = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            proc = subprocess.run(argv, cwd=cwd or scratch, env=env, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, timeout=HANDSHAKE_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise RuntimeError("request timed out")
@@ -742,9 +778,44 @@ def find_binary(name: str) -> str:
     raise RuntimeError(f"{name} binary not found")
 
 
+def google_read() -> tuple:
+    """(windows, live): live is true when a running agy answered."""
+    p = collect_google(load_cache().get("google")) or {}
+    return p.get("windows") or [], p.get("status") == "ok"
+
+
+def handshake_google() -> dict:
+    """One minimal request per quota group whose 5h window is idle."""
+    if not agy_installed():
+        return {"ok": False, "message": "agy not installed"}
+    windows, live = google_read()
+    idle = google_idle_groups(windows)
+    if not idle:
+        running = google_five_hour(windows)
+        return {"ok": False, "message": "5h window is already running" if running else "no 5h window on this plan"}
+
+    # A fixed directory: agy remembers the working directory as a project.
+    GOOGLE_HANDSHAKE_DIR.mkdir(parents=True, exist_ok=True)
+    for group in idle:
+        run_quiet([str(AGY_BINARY), "-p", f"{HANDSHAKE_INSTRUCTIONS} {HANDSHAKE_INPUT}",
+                   "--model", GOOGLE_HANDSHAKE_MODELS[group], "--print-timeout", f"{HANDSHAKE_TIMEOUT}s"],
+                  cwd=GOOGLE_HANDSHAKE_DIR)
+    if not live:
+        return {"ok": True, "message": "request sent, open agy to see the window"}
+    for attempt in range(4):
+        resets = [w["resets_at"] for w in google_five_hour(google_read()[0])
+                  if w.get("resets_at") and w["resets_at"] > now()]
+        if resets:
+            return {"ok": True, "message": f"5h window started, resets at {datetime.fromtimestamp(min(resets)).strftime('%H:%M')}"}
+        time.sleep(2)
+    return {"ok": True, "message": "request sent, window not visible yet"}
+
+
 def handshake(pid: str) -> dict:
     """Start the 5h window with a minimal request, then confirm it is running."""
     try:
+        if pid == "google":
+            return handshake_google()
         if pid == "claude":
             creds = claude_credentials()
             read = lambda: fetch_claude_windows(creds)
@@ -858,7 +929,7 @@ def main() -> int:
     reset = sub.add_parser("codex-reset", help="redeem one Codex reset credit (irreversible)")
     reset.add_argument("--credit-id", default=None)
     hs = sub.add_parser("handshake", help="start an idle 5h window with a minimal request")
-    hs.add_argument("provider", choices=["claude", "codex"])
+    hs.add_argument("provider", choices=["claude", "codex", "google"])
     args = parser.parse_args()
 
     if args.cmd == "collect":

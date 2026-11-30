@@ -153,10 +153,14 @@ ENVIRONMENT VARIABLES:
 Module `ai-limits` installs a GNOME Shell extension (`ai-limits@local`) that
 shows Claude, Codex and Google (Antigravity) usage on the desktop: 5h and
 weekly windows (the bar shows what is left), Codex reset credits with a
-"Use reset" button, and a "Handshake" button for Claude and Codex that starts
-an idle 5h window with a minimal request. Google quotas are read from the
-local server of an `agy` you run yourself (no extra processes, no tokens);
-while agy is closed the widget keeps the last known values.
+"Use reset" button, and a "Handshake" button for Claude, Codex and Google that
+starts an idle 5h window with a minimal request. Google quotas are read from
+the local server of an `agy` you run yourself (no extra processes, no tokens);
+while agy is closed the widget keeps the last known values. The Google
+handshake needs a plan with 5h windows (the free tier has only weekly ones, so
+the button stays disabled) and runs `agy -p` once per idle quota group with its
+cheapest model; agy loads all configured MCP servers on every run, so this is
+the one heavy action, and it only happens when you press the button.
 
 - Sources: `gnome-extensions/ai-limits@local/` (extension loader, `ui.js`,
   stylesheet, and the Python collector `ai_limits.py`). Settings:
