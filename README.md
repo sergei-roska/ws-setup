@@ -142,7 +142,6 @@ ENVIRONMENT VARIABLES:
   GIT_NAME                 Git user name
   GIT_EMAIL                Git user email
   SSH_PASSPHRASE           SSH key passphrase
-  PANTHEON_ENV_ID          Pantheon environment ID
   APP_GROUPS               essential,dev,optional (default: essential)
   SNAP_APPS                essential | all | none | app1,app2
   APT_PPA_PACKAGES         essential | all | none | pkg1,pkg2

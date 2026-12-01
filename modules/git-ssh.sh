@@ -92,10 +92,6 @@ mod::git-ssh() {
   if [[ ! -f "$HOME/.ssh/config" ]]; then
     log "Creating SSH config..."
 
-    local pantheon_env_id
-    pantheon_env_id=$(prompt_and_save "PANTHEON_ENV_ID" "Enter your Pantheon ENV ID (optional)" "") \
-      || die "PANTHEON_ENV_ID lookup failed"
-
     cat > "$HOME/.ssh/config" <<EOF
 # GitHub
 Host github.com
@@ -114,23 +110,31 @@ Host bitbucket.org
   AddKeysToAgent yes
 EOF
 
-    if [[ -n "$pantheon_env_id" ]]; then
-      cat >> "$HOME/.ssh/config" <<EOF
-
-# Pantheon
-Host pantheon
-  HostName ssh.dev.pantheon.io
-  User codeserver.dev.$pantheon_env_id
-  IdentityFile ~/.ssh/id_pantheon_rsa
-  IdentitiesOnly yes
-  AddKeysToAgent yes
-EOF
-    fi
-
     chmod 600 "$HOME/.ssh/config"
     log_success "SSH config created"
   else
-    log "SSH config already exists, skipping"
+    log "SSH config already exists, leaving existing entries untouched"
+  fi
+
+  # Pantheon: one wildcard block serves every site. The key belongs to the
+  # account, and each site's host (codeserver/appserver.<site-uuid>.drush.in)
+  # and user come from the URL Pantheon or Terminus prints, so no per-site ID
+  # is needed here. Appended to an existing config too, unless already present.
+  if grep -qiE '^[[:space:]]*Host[[:space:]]+.*\*\.drush\.in' "$HOME/.ssh/config"; then
+    log "Pantheon SSH block already present, skipping"
+  else
+    cat >> "$HOME/.ssh/config" <<EOF
+
+# Pantheon (all sites: git, terminus drush/wp, sftp)
+Host *.drush.in
+  Port 2222
+  IdentityFile ~/.ssh/id_pantheon_rsa
+  IdentitiesOnly yes
+  AddKeysToAgent yes
+  ServerAliveInterval 60
+EOF
+    chmod 600 "$HOME/.ssh/config"
+    log_success "Pantheon SSH block added to ~/.ssh/config"
   fi
 
   # --- Display public keys --------------------------------------------------
