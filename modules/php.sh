@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # Module: php - PHP installation with extensions from config.
 
-# Returns 0 when apt has an install candidate for the given package.
-php_has_candidate() {
-  local candidate
-  candidate=$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}')
-  [[ -n "$candidate" && "$candidate" != "(none)" ]]
-}
-
 # Install one package and double-check the dpkg state afterwards.
 php_install_package() {
   install_apt_package "$1"
@@ -29,7 +22,7 @@ mod::php() {
   fi
 
   # Ubuntu 26.04 ships PHP natively; older releases need ppa:ondrej/php.
-  if ! php_has_candidate "${base}-cli"; then
+  if ! apt_has_candidate "${base}-cli"; then
     log "${base} is not available from configured repositories, adding PHP PPA..."
     if ! sudo add-apt-repository ppa:ondrej/php -y; then
       log_error "Failed to add ppa:ondrej/php"
@@ -39,7 +32,7 @@ mod::php() {
       log_error "apt-get update failed after adding PHP PPA"
       end_section "PHP Installation"; return 1
     fi
-    if ! php_has_candidate "${base}-cli"; then
+    if ! apt_has_candidate "${base}-cli"; then
       log_error "${base}-cli has no install candidate even with PHP PPA"
       end_section "PHP Installation"; return 1
     fi

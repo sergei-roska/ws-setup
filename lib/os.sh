@@ -65,6 +65,13 @@ apt_update_if_needed() {
   sudo apt-get update -y
 }
 
+# Returns 0 when apt has an install candidate for the given package.
+apt_has_candidate() {
+  local candidate
+  candidate=$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}')
+  [[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
+
 # Returns non-zero (and logs an error) when the package cannot be installed.
 install_apt_package() {
   local package="$1"
@@ -92,10 +99,10 @@ record_tool_versions() {
 
   local -a VERSION_CMDS=(
     "bash:--version" "git:--version" "curl:--version" "wget:--version"
-    "docker:--version" "docker-compose:--version"
+    "docker:--version"
     "node:--version" "npm:--version"
     "php:--version" "composer:--version"
-    "python3:--version" "pip3:--version"
+    "python3:--version" "pipx:--version"
   )
 
   for entry in "${VERSION_CMDS[@]}"; do
@@ -104,6 +111,10 @@ record_tool_versions() {
       log "$cmd: $($cmd "$flag" 2>/dev/null | head -1)"
     fi
   done
+
+  if cmd_exists docker && docker compose version &>/dev/null; then
+    log "docker compose: $(docker compose version 2>/dev/null | head -1)"
+  fi
 
   # System info
   if cmd_exists lsb_release; then

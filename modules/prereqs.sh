@@ -34,6 +34,9 @@ mod::prereqs() {
   source "$WS_ROOT/config/packages.conf"
   log "Installing base packages..."
   for package in "${ESSENTIAL_PACKAGES[@]}"; do
+    if [[ "$package" == "libfuse2t64" ]] && ! apt_has_candidate libfuse2t64 && apt_has_candidate libfuse2; then
+      package="libfuse2"
+    fi
     install_apt_package "$package"
   done
 
