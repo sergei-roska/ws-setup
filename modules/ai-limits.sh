@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Module: ai-limits - GNOME desktop widget with Claude and Codex usage limits.
+# Module: ai-limits - GNOME top-bar widget with Claude, Codex, and Google usage limits.
 #
-# Installs python3, copies the extension into
-# ~/.local/share/gnome-shell/extensions, links the collector as
-# ~/.local/bin/ai-limits and enables the extension. Re-running it updates the
-# files in place; the running extension reloads ui.js and stylesheet.css live.
+# Installs python3, copies the extension into ~/.local/share/gnome-shell/extensions,
+# links the collector as ~/.local/bin/ai-limits, and enables the extension.
+# Does not install any AI CLIs; uses existing installations if present.
+# Re-running it updates the files in place; the running extension reloads ui.js
+# and stylesheet.css live.
 
 mod::ai-limits() {
   begin_section "AI Limits Widget"
@@ -46,7 +47,7 @@ mod::ai-limits() {
     fi
 
     # A user extension does not load while this global switch is on.
-    if [[ "$(gsettings get org.gnome.shell disable-user-extensions)" == "true" ]]; then
+    if [[ "$(gsettings get org.gnome.shell disable-user-extensions 2>/dev/null || true)" == "true" ]]; then
       log "Allowing user extensions (org.gnome.shell disable-user-extensions=false)"
       gsettings set org.gnome.shell disable-user-extensions false
     fi
@@ -54,7 +55,10 @@ mod::ai-limits() {
     # Add the UUID to enabled-extensions and drop it from disabled-extensions.
     local key current updated
     for key in enabled-extensions disabled-extensions; do
-      current="$(gsettings get org.gnome.shell "$key")"
+      current="$(gsettings get org.gnome.shell "$key" 2>/dev/null)" || {
+        log_warning "Could not read org.gnome.shell $key; skipping gsettings enable"
+        return 0
+      }
       updated="$(python3 - "$current" "$AI_LIMITS_UUID" "$key" <<'PY'
 import ast, sys
 raw, uuid, key = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -74,13 +78,19 @@ PY
   }
 
   _ai_limits_next_steps() {
-    [[ -f "$HOME/.claude/.credentials.json" ]] \
-      || log_warning "Claude is not signed in: run 'claude auth login'"
-    [[ -f "$HOME/.codex/auth.json" ]] \
-      || log_warning "Codex is not signed in: run 'codex login'"
-    log "Google quotas show while agy runs (sign in on its first start); otherwise the last known values"
+    local check_path="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 
-    if gnome-extensions info "$AI_LIMITS_UUID" 2>/dev/null | grep -qE 'State: (ACTIVE|ENABLED)'; then
+    if PATH="$check_path" cmd_exists claude && [[ ! -f "$HOME/.claude/.credentials.json" ]]; then
+      log_warning "Claude is not signed in: run 'claude auth login'"
+    fi
+    if PATH="$check_path" cmd_exists codex && [[ ! -f "$HOME/.codex/auth.json" ]]; then
+      log_warning "Codex is not signed in: run 'codex login'"
+    fi
+    if PATH="$check_path" cmd_exists agy; then
+      log "Google quotas show while agy runs (sign in on its first start); otherwise the last known values"
+    fi
+
+    if cmd_exists gnome-extensions && gnome-extensions info "$AI_LIMITS_UUID" 2>/dev/null | grep -qE 'State: (ACTIVE|ENABLED)'; then
       log "Widget is running: ui.js and stylesheet.css reload live, an extension.js change needs a re-login"
     else
       log "Log out and back in to load the widget (GNOME on Wayland loads new extensions at login)."
@@ -94,9 +104,6 @@ PY
     end_section "AI Limits Widget"
     return 0
   fi
-
-  # Include common locations for CLI binaries that the widget can use.
-  export PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 
   install_apt_package python3
 

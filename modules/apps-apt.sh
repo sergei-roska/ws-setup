@@ -56,6 +56,12 @@ mod::apps-apt() {
       ;;
   esac
 
+  if [[ ${#pkgs_to_install[@]} -eq 0 ]]; then
+    log "No PPA packages configured for mode '$mode', skipping"
+    end_section "APT PPA Applications"
+    return 0
+  fi
+
   local -a failed=()
   for pkg in "${pkgs_to_install[@]}"; do
     pkg="${pkg// /}"

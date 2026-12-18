@@ -27,6 +27,7 @@ Web development environment setup for Ubuntu — single entry point, modular arc
 ws-setup/
 ├── install.sh              # Single entry point
 ├── config/                 # All package lists, versions, app IDs
+│   ├── ai-limits.conf      # AI Limits widget settings
 │   ├── packages.conf       # APT base packages
 │   ├── apps-flatpak.conf   # Flatpak apps by group
 │   ├── apps-snap.conf      # Snap apps by group
@@ -35,6 +36,8 @@ ws-setup/
 │   ├── node.conf           # NVM version, global npm packages
 │   ├── php.conf            # PHP version and extensions
 │   └── ssh-hosts.conf      # SSH key definitions
+├── gnome-extensions/       # GNOME Shell extensions
+│   └── ai-limits@local/    # AI Limits top-bar & calendar widget
 ├── lib/                    # Shared libraries (sourced by install.sh)
 │   ├── log.sh              # Logging, die
 │   ├── os.sh               # OS checks, apt helpers, version tracking
@@ -60,6 +63,7 @@ ws-setup/
 │   ├── terminus.sh
 │   ├── shell.sh
 │   ├── apps-apt.sh
+│   ├── ai-limits.sh
 │   └── summary.sh
 └── README.md
 ```
@@ -147,12 +151,13 @@ ENVIRONMENT VARIABLES:
   APT_PPA_PACKAGES         essential | all | none | pkg1,pkg2
 ```
 
-## AI Limits Desktop Widget
+## AI Limits Top-Bar Widget
 
 Module `ai-limits` installs a GNOME Shell extension (`ai-limits@local`) that
-shows Claude, Codex and Google (Antigravity) usage on the desktop: 5h and
-weekly windows (the bar shows what is left), Codex reset credits with a
-"Use reset" button, and a "Handshake" button for Claude, Codex and Google that
+adds a top-bar tray indicator with a popover and an under-calendar panel card
+showing Claude, Codex and Google (Antigravity) usage: 5h and weekly windows
+with pace bars (showing what is left and elapsed time), Codex reset credits with
+a "Use reset" button, and a "Handshake" button for Claude, Codex and Google that
 starts an idle 5h window with a minimal request. Google quotas are read from
 the local server of an `agy` you run yourself (no extra processes, no tokens);
 while agy is closed the widget keeps the last known values. The Google
@@ -164,14 +169,16 @@ the one heavy action, and it only happens when you press the button.
 - Sources: `gnome-extensions/ai-limits@local/` (extension loader, `ui.js`,
   stylesheet, and the Python collector `ai_limits.py`). Settings:
   `config/ai-limits.conf`.
-- Dependency installed when missing: `python3`. Claude Code CLI, Codex CLI,
-  and Antigravity CLI (`agy`) must already be installed for their widget features.
+- Dependency installed when missing: `python3`. The module does not install
+  any AI CLIs; Claude Code CLI, Codex CLI, and Antigravity CLI (`agy`) are
+  optional and must already be installed if you want their widget features.
   A GNOME desktop is required; without `gnome-shell` the module is skipped.
 - The module copies the files to `~/.local/share/gnome-shell/extensions/`,
   links `~/.local/bin/ai-limits` (`ai-limits show` prints the same data in a
   terminal), and enables the extension (it also turns off the global
   `disable-user-extensions` switch).
-- Sign in once: `claude auth login`, `codex login`, and start `agy` once.
+- Sign in once (for whichever CLIs you use): `claude auth login`, `codex login`,
+  and start `agy` once.
 - On a fresh machine the widget just waits: each account shows what to do
   ("not signed in, run: ...") and fills in on the next poll (every 3 minutes)
   after you sign in; offline it keeps the last data marked as stale.

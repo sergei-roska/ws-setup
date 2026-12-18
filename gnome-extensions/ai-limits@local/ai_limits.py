@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect Claude and Codex subscription usage limits.
+"""Collect Claude, Codex, and Google (Antigravity) subscription usage limits.
 
 Commands:
   collect                      Print the state JSON and cache it.
@@ -18,6 +18,8 @@ Sources:
   Codex:  the official `codex app-server` JSON-RPC API
           (account/rateLimits/read, account/rateLimitResetCredit/consume),
           with CODEX_HOME=~/.codex. Falls back to the cache and session logs.
+  Google: local language server of a running `agy` instance (loopback ports
+          discovered via ~/.gemini/antigravity/daemon/hub_*.json and /proc).
 """
 
 import argparse
@@ -299,7 +301,11 @@ def collect_claude(cached) -> dict:
             p["limit_reached"] = "rate_limit_reached"
         return p
     except FileNotFoundError:
-        error = "not signed in, run: claude auth login"
+        try:
+            find_binary("claude")
+            error = "not signed in, run: claude auth login"
+        except RuntimeError:
+            error = "Claude CLI not installed"
     except urllib.error.HTTPError as exc:
         error = "sign-in rejected, run: claude auth login" if exc.code == 401 else f"HTTP {exc.code}"
     except urllib.error.URLError:
@@ -321,13 +327,7 @@ def collect_claude(cached) -> dict:
 
 
 def codex_binary() -> str:
-    found = shutil.which("codex")
-    if found:
-        return found
-    fallback = HOME / ".local" / "bin" / "codex"
-    if fallback.exists():
-        return str(fallback)
-    raise RuntimeError("codex binary not found")
+    return find_binary("codex")
 
 
 class CodexRpc:
@@ -529,8 +529,18 @@ def collect_codex(cached) -> dict:
 # ---------------------------------------------------------------- Google
 
 
+def agy_binary() -> str:
+    if AGY_BINARY.exists():
+        return str(AGY_BINARY)
+    return find_binary("agy")
+
+
 def agy_installed() -> bool:
-    return AGY_BINARY.exists() or shutil.which("agy") is not None
+    try:
+        agy_binary()
+        return True
+    except RuntimeError:
+        return False
 
 
 def _loopback_listen_ports(pid: str) -> list:
@@ -858,10 +868,10 @@ def agy_available_models() -> list:
     """Return available agy model IDs, or [] if the query fails."""
     try:
         proc = subprocess.run(
-            [str(AGY_BINARY), "models"],
+            [agy_binary(), "models"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
         return []
     if proc.returncode != 0:
         return []
@@ -888,7 +898,9 @@ def resolve_google_handshake_model(group: str, available: list) -> str:
 
 def handshake_google() -> dict:
     """One minimal request per quota group whose 5h window is idle."""
-    if not agy_installed():
+    try:
+        agy_bin = agy_binary()
+    except RuntimeError:
         return {"ok": False, "message": "agy not installed"}
     windows, live = google_read()
     idle = google_idle_groups(windows)
@@ -901,7 +913,7 @@ def handshake_google() -> dict:
     GOOGLE_HANDSHAKE_DIR.mkdir(parents=True, exist_ok=True)
     for group in idle:
         model = resolve_google_handshake_model(group, available_models)
-        run_quiet([str(AGY_BINARY), "-p", f"{HANDSHAKE_INSTRUCTIONS} {HANDSHAKE_INPUT}",
+        run_quiet([agy_bin, "-p", f"{HANDSHAKE_INSTRUCTIONS} {HANDSHAKE_INPUT}",
                    "--model", model, "--disable-slash-commands",
                    "--print-timeout", f"{HANDSHAKE_TIMEOUT}s"],
                   cwd=GOOGLE_HANDSHAKE_DIR)
