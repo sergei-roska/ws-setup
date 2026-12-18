@@ -19,13 +19,21 @@ mod::lando() {
     log_skip "Lando"; end_section "Lando Installation"; return 0
   fi
 
+  local installer
+  installer=$(mktemp) || die "Could not create temporary file for Lando installer"
+
   log "Downloading Lando installer..."
-  curl -fsSL https://get.lando.dev/setup-lando.sh -o /tmp/setup-lando.sh
-  chmod +x /tmp/setup-lando.sh
+  if ! curl -fsSL https://get.lando.dev/setup-lando.sh -o "$installer"; then
+    rm -f "$installer"
+    die "Failed to download Lando installer"
+  fi
 
   log "Running Lando installer..."
-  bash /tmp/setup-lando.sh --yes
-  rm -f /tmp/setup-lando.sh
+  if ! bash "$installer" --yes; then
+    rm -f "$installer"
+    die "Lando installer failed"
+  fi
+  rm -f "$installer"
 
   # The installer runs "lando shellenv --add", which appends its own PATH line
   # (tagged #landopath) to the shell rc files. Drop it: the shell module writes
