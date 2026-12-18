@@ -116,11 +116,13 @@ export default class AiLimitsExtension extends Extension {
         }
         this._busy = true;
         try {
-            if (this._dirty.css) {
+            if (this._dirty?.css) {
                 this._dirty.css = false;
                 await this._reloadStylesheet();
             }
-            if (this._dirty.ui) {
+            if (this._cancelled)
+                return;
+            if (this._dirty?.ui) {
                 this._dirty.ui = false;
                 await this._reloadUi();
             }

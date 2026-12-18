@@ -124,19 +124,14 @@ function windowMetrics(win, now) {
     const running = windowRunning(win, now);
     const seconds = isNum(win.window_minutes) ? win.window_minutes * 60 : 0;
     const remaining = running && isNum(win.resets_at) ? Math.max(win.resets_at - now, 0) : 0;
-    const elapsed = running && seconds > 0 ? Math.max(0, Math.min(1, 1 - remaining / seconds)) : 0;
     const timeLeft = running && seconds > 0 ? Math.max(0, Math.min(1, remaining / seconds)) : 0;
     const rawName = String(win.label ?? win.key ?? '?');
     const shortName = SHORT_WINDOW_NAMES[rawName] ?? rawName;
-    return {hasPct, left, level, running, seconds, remaining, elapsed, timeLeft, rawName, shortName};
+    return {hasPct, left, level, running, seconds, remaining, timeLeft, rawName, shortName};
 }
 
 function isFiveHourWindow(win) {
     return win?.window_minutes === 300 || String(win?.key ?? '').includes('5h');
-}
-
-function isWeeklyWindow(win) {
-    return win?.window_minutes === 10080 || String(win?.key ?? '').includes('week');
 }
 
 function orderWindows(windows) {
