@@ -48,6 +48,10 @@ RPC_TIMEOUT = 45
 # Data younger than this is shown as live even when it came from a fallback.
 FRESH_SECONDS = 600
 NOTICE_SIGNIN_SECONDS = 7 * 86400
+# An idle window has no fixed reset time: Codex reports it as "now + window
+# length", which slides with the clock. A window whose reset time is within
+# this many seconds of a full window, at 0 percent, counts as idle.
+IDLE_SLACK_SECONDS = 60
 
 # Handshake: the smallest real request that starts a 5h window.
 HANDSHAKE_TIMEOUT = 90
@@ -61,7 +65,10 @@ HANDSHAKE_PROVIDERS = ("claude", "codex", "google")
 # Google: the cheapest model of each quota group. agy loads every configured MCP
 # server per run and has no switch to skip them, so a handshake is a heavy but
 # short, on-demand run, and only for groups whose 5h window is idle.
-GOOGLE_HANDSHAKE_MODELS = {"Gemini": "gemini-3.8-flash-low", "Claude/GPT": "gpt-oss-120b-medium"}
+GOOGLE_HANDSHAKE_MODELS = {
+    "Gemini": "gemini-4-hydrogen-low",
+    "Claude/GPT": "claude-sonnet-5-5-low",
+}
 GOOGLE_HANDSHAKE_DIR = CACHE_DIR / "google-handshake"
 
 # Google (Antigravity): read from the local language server of a running agy.
@@ -259,10 +266,14 @@ def claude_notice():
     return f"Claude sign-in ends within {int(left // 86400) + 1}d, renew: claude auth login"
 
 
+class TokenExpired(RuntimeError):
+    pass
+
+
 def fetch_claude_windows(creds: dict) -> list:
     expires_at = (to_int(creds.get("expiresAt")) or 0) / 1000
     if expires_at <= now() + 60:
-        raise RuntimeError("token expired, open Claude Code to refresh")
+        raise TokenExpired("token expired, open Claude Code to refresh")
     req = urllib.request.Request(CLAUDE_USAGE_URL, headers={
         "Authorization": "Bearer " + creds["accessToken"],
         "anthropic-beta": "oauth-2025-04-20",
@@ -636,13 +647,14 @@ def google_from_quota(summary: dict, status) -> dict:
     for group in (summary.get("response") or {}).get("groups") or []:
         name = google_group_label(group.get("displayName") or "")
         buckets = group.get("buckets") or []
+        group_windows = []
         for b in buckets:
             wl = google_window_label(b.get("window"))
             reset = iso_to_unix(b.get("resetTime"))
             frac = b.get("remainingFraction")
             # proto3 JSON omits zero values: no fraction but a reset time means 0 left.
             used = None if frac is None and reset is None else round((1 - float(frac or 0)) * 100, 1)
-            p["windows"].append({
+            group_windows.append({
                 "key": b.get("bucketId") or name,
                 "label": name if len(buckets) == 1 else f"{name} {wl}",
                 "used_percent": used,
@@ -650,6 +662,8 @@ def google_from_quota(summary: dict, status) -> dict:
                 "window_minutes": minutes.get(wl),
                 "group": name,
             })
+        group_windows.sort(key=lambda w: w.get("window_minutes") or 10**9)
+        p["windows"].extend(group_windows)
     if not p["windows"]:
         raise RuntimeError("no quota buckets in the response")
     if any((w["used_percent"] or 0) >= 100 for w in p["windows"]):
@@ -698,9 +712,62 @@ def five_hour_window(windows: list):
     return None
 
 
+def window_running(w, t=None) -> bool:
+    """True when the window has started and has a fixed reset time."""
+    if not w:
+        return False
+    if isinstance(w.get("running"), bool):
+        return w["running"]
+    t = now() if t is None else t
+    resets = w.get("resets_at")
+    if not resets or resets <= t:
+        return False
+    minutes = w.get("window_minutes")
+    if (w.get("used_percent") or 0) > 0 or not minutes:
+        return True
+    return resets - t < minutes * 60 - IDLE_SLACK_SECONDS
+
+
+def mark_running(p: dict, cached) -> None:
+    """Set windows[].running. A window that looks idle but kept the reset time
+    of an earlier fetch has started (a fresh window at 0 percent looks idle
+    for its first minute). Non-Codex providers use resets_at=None when idle,
+    so any newly-set future resets_at means the window just started."""
+    t = now()
+    earlier = {}
+    if cached and (cached.get("fetched_at") or 0) < (p.get("fetched_at") or 0) - 10:
+        earlier = {w.get("key"): w.get("resets_at") for w in cached.get("windows") or []}
+    for w in p.get("windows") or []:
+        w.pop("running", None)
+        running = window_running(w, t)
+        resets = w.get("resets_at")
+        if not running and resets and resets > t:
+            if p.get("id") != "codex":
+                running = True
+            else:
+                prev = earlier.get(w.get("key"))
+                if prev and abs(prev - resets) <= 2:
+                    running = True
+        w["running"] = running
+
+
 def five_hour_running(windows: list) -> bool:
-    w = five_hour_window(windows)
-    return bool(w and w.get("resets_at") and w["resets_at"] > now())
+    return window_running(five_hour_window(windows))
+
+
+def five_hour_started(read) -> bool:
+    """Poll after a handshake: running, or the reset time stopped sliding."""
+    prev = None
+    for attempt in range(5):
+        w = five_hour_window(read())
+        if window_running(w):
+            return True
+        resets = (w or {}).get("resets_at")
+        if prev and resets and abs(resets - prev) <= 1:
+            return True
+        prev = resets
+        time.sleep(2)
+    return False
 
 
 def google_five_hour(windows: list) -> list:
@@ -712,7 +779,7 @@ def google_idle_groups(windows: list) -> list:
     groups = []
     for w in google_five_hour(windows):
         group = w.get("group") or w.get("label")
-        running = bool(w.get("resets_at") and w["resets_at"] > now())
+        running = window_running(w)
         if group in GOOGLE_HANDSHAKE_MODELS and not running and group not in groups:
             groups.append(group)
     return groups
@@ -747,6 +814,7 @@ def collect() -> dict:
     if google:
         providers.append(google)
     for p in providers:
+        mark_running(p, cache.get(p["id"]))
         p["handshake"] = handshake_state(p) if p["id"] in HANDSHAKE_PROVIDERS else None
         p["notice"] = claude_notice() if p["id"] == "claude" else None
     state = {"version": 1, "generated_at": now(), "providers": providers}
@@ -764,8 +832,10 @@ def run_quiet(argv: list, env=None, cwd=None) -> None:
         except subprocess.TimeoutExpired:
             raise RuntimeError("request timed out")
     if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
-        raise RuntimeError(f"exit {proc.returncode}: {tail[-1][:90] if tail else 'no output'}")
+        lines = [ln.strip() for ln in (proc.stderr or proc.stdout or "").splitlines() if ln.strip()]
+        err_line = next((ln for ln in lines if ln.lower().startswith("error:")), None)
+        detail = err_line or (lines[-1] if lines else "no output")
+        raise RuntimeError(f"exit {proc.returncode}: {detail[:90]}")
 
 
 def find_binary(name: str) -> str:
@@ -784,6 +854,38 @@ def google_read() -> tuple:
     return p.get("windows") or [], p.get("status") == "ok"
 
 
+def agy_available_models() -> list:
+    """Return available agy model IDs, or [] if the query fails."""
+    try:
+        proc = subprocess.run(
+            [str(AGY_BINARY), "models"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    models = []
+    for line in (proc.stdout or "").splitlines():
+        parts = line.strip().split()
+        if parts and "-" in parts[0]:
+            models.append(parts[0])
+    return models
+
+
+def resolve_google_handshake_model(group: str, available: list) -> str:
+    """Pick a valid cheap agy model for the quota group."""
+    preferred = GOOGLE_HANDSHAKE_MODELS.get(group)
+    if not available or preferred in available:
+        return preferred
+    if group == "Gemini":
+        candidates = [m for m in available if m.startswith("gemini-") and "orchestrator" not in m]
+    else:
+        candidates = [m for m in available if m.startswith(("claude-", "gpt-"))]
+    low = [m for m in candidates if m.endswith("-low")]
+    return (low or candidates or [preferred])[0]
+
+
 def handshake_google() -> dict:
     """One minimal request per quota group whose 5h window is idle."""
     if not agy_installed():
@@ -794,17 +896,23 @@ def handshake_google() -> dict:
         running = google_five_hour(windows)
         return {"ok": False, "message": "5h window is already running" if running else "no 5h window on this plan"}
 
+    available_models = agy_available_models()
     # A fixed directory: agy remembers the working directory as a project.
     GOOGLE_HANDSHAKE_DIR.mkdir(parents=True, exist_ok=True)
     for group in idle:
+        model = resolve_google_handshake_model(group, available_models)
         run_quiet([str(AGY_BINARY), "-p", f"{HANDSHAKE_INSTRUCTIONS} {HANDSHAKE_INPUT}",
-                   "--model", GOOGLE_HANDSHAKE_MODELS[group], "--print-timeout", f"{HANDSHAKE_TIMEOUT}s"],
+                   "--model", model, "--disable-slash-commands",
+                   "--print-timeout", f"{HANDSHAKE_TIMEOUT}s"],
                   cwd=GOOGLE_HANDSHAKE_DIR)
     if not live:
         return {"ok": True, "message": "request sent, open agy to see the window"}
+    idle_set = set(idle)
     for attempt in range(4):
+        t = now()
         resets = [w["resets_at"] for w in google_five_hour(google_read()[0])
-                  if w.get("resets_at") and w["resets_at"] > now()]
+                  if (w.get("group") or w.get("label")) in idle_set
+                  and w.get("resets_at") and w["resets_at"] > t]
         if resets:
             return {"ok": True, "message": f"5h window started, resets at {datetime.fromtimestamp(min(resets)).strftime('%H:%M')}"}
         time.sleep(2)
@@ -817,8 +925,8 @@ def handshake(pid: str) -> dict:
         if pid == "google":
             return handshake_google()
         if pid == "claude":
-            creds = claude_credentials()
-            read = lambda: fetch_claude_windows(creds)
+            # Re-read the file each time: the CLI request refreshes an expired token.
+            read = lambda: fetch_claude_windows(claude_credentials())
             argv = [find_binary("claude"), "-p", HANDSHAKE_INPUT,
                     "--model", CLAUDE_HANDSHAKE_MODEL, "--system-prompt", HANDSHAKE_INSTRUCTIONS,
                     "--tools", "", "--strict-mcp-config", "--setting-sources", "project",
@@ -835,15 +943,24 @@ def handshake(pid: str) -> dict:
             return {"ok": False, "message": f"unknown provider: {pid}"}
 
         # Fresh check first: a running window needs no request and no tokens.
-        if five_hour_running(read()):
+        # With an expired Claude token only the cached state can tell.
+        try:
+            windows = read()
+        except TokenExpired:
+            windows = (load_cache().get(pid) or {}).get("windows") or []
+        if five_hour_running(windows):
             return {"ok": False, "message": "5h window is already running"}
         run_quiet(argv, env)
-        for attempt in range(4):
-            w = five_hour_window(read())
-            if w and w.get("resets_at") and w["resets_at"] > now():
+        try:
+            started = five_hour_started(read)
+        except TokenExpired:
+            return {"ok": True, "message": "request sent, token still expired"}
+        if started:
+            w = five_hour_window(read()) or {}
+            if w.get("resets_at"):
                 when = datetime.fromtimestamp(w["resets_at"]).strftime("%H:%M")
                 return {"ok": True, "message": f"5h window started, resets at {when}"}
-            time.sleep(2)
+            return {"ok": True, "message": "5h window started"}
         return {"ok": True, "message": "request sent, window not visible yet"}
     except urllib.error.HTTPError as exc:
         return {"ok": False, "message": f"HTTP {exc.code}"}
@@ -908,8 +1025,10 @@ def show(state: dict) -> str:
             pct = w.get("used_percent")
             pct_s = "?" if pct is None else f"{pct:.0f}%"
             resets = w.get("resets_at")
-            when = "-" if not resets or resets <= t else (
-                human_delta(resets - t) + datetime.fromtimestamp(resets).strftime(" (%a %H:%M)"))
+            if not window_running(w, t):
+                lines.append(f"  {w['label']:<10} {pct_s:>5}  not started")
+                continue
+            when = human_delta(resets - t) + datetime.fromtimestamp(resets).strftime(" (%a %H:%M)")
             lines.append(f"  {w['label']:<10} {pct_s:>5}  resets in {when}")
         resets = p.get("resets")
         if resets is not None:

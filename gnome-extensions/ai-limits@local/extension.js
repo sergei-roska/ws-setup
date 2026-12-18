@@ -14,6 +14,8 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 const DEBOUNCE_MS = 500;
 const UI_FILE = 'ui.js';
 const CSS_FILE = 'stylesheet.css';
+const BOOT_TAG = Date.now();
+let _uiImportSeq = 0;
 const WATCH_EVENTS = [
     Gio.FileMonitorEvent.CHANGED,
     Gio.FileMonitorEvent.CHANGES_DONE_HINT,
@@ -27,7 +29,6 @@ export default class AiLimitsExtension extends Extension {
         this._cancelled = false;
         this._ui = null;            // running UI instance
         this._uiClass = null;       // class it was created from (for rollback)
-        this._version = 0;          // import counter, defeats the module cache
         this._debounceId = 0;
         this._dirty = {ui: false, css: false};
         this._busy = false;
@@ -232,7 +233,8 @@ export default class AiLimitsExtension extends Extension {
     }
 
     async _reloadUi() {
-        const uri = `${this.dir.get_child(UI_FILE).get_uri()}?v=${++this._version}`;
+        const seq = ++_uiImportSeq;
+        const uri = `${this.dir.get_child(UI_FILE).get_uri()}?v=${BOOT_TAG}-${seq}`;
 
         let module;
         try {
@@ -274,7 +276,7 @@ export default class AiLimitsExtension extends Extension {
             this._uiClass = UiClass;
             this._errors.ui = null;
             this._showErrors();     // keeps a pending stylesheet error visible
-            console.log(`ai-limits: ui.js loaded (v${this._version})`);
+            console.log(`ai-limits: ui.js loaded (v${seq})`);
         } catch (e) {
             this._destroyUi(next);
             console.error(`ai-limits: enable failed: ${e.message}\n${e.stack ?? ''}`);
