@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Module: ai-limits - GNOME desktop widget with Claude and Codex usage limits.
 #
-# Installs the dependencies (Claude Code CLI, Codex CLI, Antigravity CLI agy,
-# python3), copies the
-# extension into ~/.local/share/gnome-shell/extensions, links the collector as
+# Installs python3, copies the extension into
+# ~/.local/share/gnome-shell/extensions, links the collector as
 # ~/.local/bin/ai-limits and enables the extension. Re-running it updates the
 # files in place; the running extension reloads ui.js and stylesheet.css live.
 
@@ -12,19 +11,6 @@ mod::ai-limits() {
   source "$WS_ROOT/config/ai-limits.conf"
 
   local dst="$HOME/.local/share/gnome-shell/extensions/$AI_LIMITS_UUID"
-
-  # Usage: _ai_limits_install_cli NAME INSTALL_URL SHELL
-  _ai_limits_install_cli() {
-    local name="$1" url="$2" shell="$3"
-    if cmd_exists "$name"; then
-      log_skip "$name CLI"
-      return 0
-    fi
-    log "Installing $name CLI from $url..."
-    curl -fsSL "$url" | "$shell"
-    cmd_exists "$name" || die "$name CLI not found in PATH after install"
-    log_success "$name CLI installed"
-  }
 
   _ai_limits_check_shell_version() {
     local major supported
@@ -109,13 +95,10 @@ PY
     return 0
   fi
 
-  # The CLI installers put their binaries here.
+  # Include common locations for CLI binaries that the widget can use.
   export PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 
   install_apt_package python3
-  _ai_limits_install_cli claude "$CLAUDE_INSTALL_URL" bash
-  _ai_limits_install_cli codex "$CODEX_INSTALL_URL" sh
-  _ai_limits_install_cli agy "$AGY_INSTALL_URL" bash
 
   _ai_limits_check_shell_version
   _ai_limits_copy_files

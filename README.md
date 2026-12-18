@@ -164,8 +164,8 @@ the one heavy action, and it only happens when you press the button.
 - Sources: `gnome-extensions/ai-limits@local/` (extension loader, `ui.js`,
   stylesheet, and the Python collector `ai_limits.py`). Settings:
   `config/ai-limits.conf`.
-- Dependencies installed when missing: `python3`, Claude Code CLI, Codex CLI,
-  Antigravity CLI (`agy`).
+- Dependency installed when missing: `python3`. Claude Code CLI, Codex CLI,
+  and Antigravity CLI (`agy`) must already be installed for their widget features.
   A GNOME desktop is required; without `gnome-shell` the module is skipped.
 - The module copies the files to `~/.local/share/gnome-shell/extensions/`,
   links `~/.local/bin/ai-limits` (`ai-limits show` prints the same data in a
