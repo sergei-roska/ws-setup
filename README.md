@@ -24,7 +24,25 @@ Web development environment setup for Ubuntu — single entry point, modular arc
 ### Unattended Setup with `secret-tool`
 
 You can pre-store credentials in the desktop keyring (`libsecret-tools`) so
-`./install.sh --yes` runs without prompting:
+`./install.sh --yes` runs without prompting. Copy the template script (the
+filled-in `secrets-store.sh` is gitignored), replace `"***"` with your values,
+run it, and remove the local copy:
+
+```bash
+sudo apt install -y libsecret-tools
+cp secrets-store.example.sh secrets-store.sh
+chmod 600 secrets-store.sh
+$EDITOR secrets-store.sh
+./secrets-store.sh
+rm -f secrets-store.sh
+
+./install.sh --yes
+
+# Optional: remove the sudo password from the keyring when done
+secret-tool clear credential SUDO_PASSWORD
+```
+
+Or store individual entries directly:
 
 ```bash
 secret-tool store --label="SUDO_PASSWORD"      credential SUDO_PASSWORD
@@ -36,11 +54,6 @@ secret-tool store --label="GIT_WORK_EMAIL"     credential GIT_WORK_EMAIL
 secret-tool store --label="GIT_WORK_DIR"       credential GIT_WORK_DIR
 # Optional: SSH key passphrase (skip to generate keys without passphrase)
 secret-tool store --label="SSH_PASSPHRASE"     credential SSH_PASSPHRASE
-
-./install.sh --yes
-
-# Optional: remove the sudo password from the keyring when done
-secret-tool clear credential SUDO_PASSWORD
 ```
 
 Lookup priority is: environment variable → `secret-tool lookup credential <KEY>`
