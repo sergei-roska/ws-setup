@@ -21,6 +21,34 @@ Web development environment setup for Ubuntu — single entry point, modular arc
 ./install.sh --list
 ```
 
+### Unattended Setup with `secret-tool`
+
+You can pre-store credentials in the desktop keyring (`libsecret-tools`) so
+`./install.sh --yes` runs without prompting:
+
+```bash
+secret-tool store --label="ws-setup SUDO_PASSWORD"      credential SUDO_PASSWORD
+secret-tool store --label="ws-setup GIT_NAME"           credential GIT_NAME
+secret-tool store --label="ws-setup GIT_EMAIL"          credential GIT_EMAIL
+# Optional: separate personal Git identity (leave unset to skip)
+secret-tool store --label="ws-setup GIT_PERSONAL_NAME"  credential GIT_PERSONAL_NAME
+secret-tool store --label="ws-setup GIT_PERSONAL_EMAIL" credential GIT_PERSONAL_EMAIL
+secret-tool store --label="ws-setup GIT_PERSONAL_DIR"   credential GIT_PERSONAL_DIR
+# Optional: SSH key passphrase (skip to generate keys without passphrase)
+secret-tool store --label="ws-setup SSH_PASSPHRASE"     credential SSH_PASSPHRASE
+
+./install.sh --yes
+
+# Optional: remove the sudo password from the keyring when done
+secret-tool clear credential SUDO_PASSWORD
+```
+
+Lookup priority is: environment variable → `secret-tool lookup credential <KEY>`
+→ `~/.config/workspace-scripts/user.conf` → interactive prompt. Values from
+`secret-tool` are never written to `user.conf`, and `SUDO_PASSWORD` /
+`SSH_PASSPHRASE` are never exported or logged. If `secret-tool` or D-Bus is
+unavailable, the installer falls back to the normal flow.
+
 ## Project Structure
 
 ```text
@@ -120,14 +148,40 @@ NPM_GLOBAL_PACKAGES=(
 
 ### Git Configuration (Work vs. Personal)
 
-The setup supports a hybrid Git configuration to keep work and personal identities separate:
+The `git-ssh` module supports a hybrid Git configuration to keep work and
+personal identities separate:
 
-1.  **Global Identity (Work):** Defined in `~/.gitconfig` (typically using your company email).
-2.  **Contextual Identity (Personal):** Automatically switches to your personal email when working inside `/path/to/directory/**` using Git's `includeIf` feature.
+1. **Global Identity (Work):** Stored in `~/.gitconfig` using `GIT_NAME` and
+   `GIT_EMAIL` (required).
+2. **Contextual Identity (Personal, optional):** When `GIT_PERSONAL_EMAIL` is
+   provided, the module also requires `GIT_PERSONAL_DIR` (absolute path or
+   `~/...`), writes `~/.gitconfig-personal` (`GIT_PERSONAL_NAME` defaults to
+   `GIT_NAME` if omitted), and adds an `includeIf` rule to `~/.gitconfig`:
 
-This is managed via:
-- `~/.gitconfig`: Contains the `[includeIf "gitdir:/path/to/directory/**"]` directive.
-- `~/.gitconfig-personal`: Stores your personal `[user]` settings.
+```ini
+[includeIf "gitdir:/home/user/Projects/Personal/**"]
+    path = /home/user/.gitconfig-personal
+```
+
+Values are resolved in order: environment variable → `secret-tool lookup
+credential <KEY>` → `~/.config/workspace-scripts/user.conf` → interactive
+prompt.
+
+Example (non-interactive):
+
+```bash
+GIT_NAME="Work Name" \
+GIT_EMAIL="me@company.com" \
+GIT_PERSONAL_EMAIL="me@personal.com" \
+GIT_PERSONAL_DIR="~/Projects/Personal" \
+./install.sh --only git-ssh --yes
+```
+
+Verify which identity Git picks inside a repository:
+
+```bash
+git config --show-origin user.email
+```
 
 ## CLI Reference
 
@@ -143,9 +197,12 @@ OPTIONS:
   --help                   Show help
 
 ENVIRONMENT VARIABLES:
-  GIT_NAME                 Git user name
-  GIT_EMAIL                Git user email
-  SSH_PASSPHRASE           SSH key passphrase
+  GIT_NAME                 Work (global) Git user name
+  GIT_EMAIL                Work (global) Git user email
+  GIT_PERSONAL_NAME        Personal Git user name (optional; defaults to GIT_NAME)
+  GIT_PERSONAL_EMAIL       Personal Git user email (optional; enables includeIf)
+  GIT_PERSONAL_DIR         Directory for personal Git repos (required with GIT_PERSONAL_EMAIL)
+  SSH_PASSPHRASE           SSH key passphrase (empty = no passphrase)
   APP_GROUPS               essential,dev,optional (default: essential)
   SNAP_APPS                essential | all | none | app1,app2
   APT_PPA_PACKAGES         essential | all | none | pkg1,pkg2

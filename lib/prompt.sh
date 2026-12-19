@@ -74,19 +74,43 @@ set_user_config_value() {
   mv "$tmp" "$USER_CONFIG_FILE"
 }
 
+# --- Keyring (secret-tool) lookup -------------------------------------------
+
+# Look up a value stored with: secret-tool store --label="..." credential KEY
+# Prints the value on stdout and returns 0 when found; returns 1 otherwise.
+# Safe under `set -Eeuo pipefail`: never trips ERR on missing entries,
+# missing binary, or sessions without D-Bus.
+lookup_secret() {
+  local key="$1" value=""
+  cmd_exists secret-tool || return 1
+  [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] || return 1
+  value=$(secret-tool lookup credential "$key" 2>/dev/null) || return 1
+  [[ -n "$value" ]] || return 1
+  printf '%s' "$value"
+}
+
 # Prompt, export, and optionally persist the value.
+# Priority: environment variable -> secret-tool -> user.conf -> prompt.
 # Stdout carries only the resulting value, so callers can use $(...). Prompts
 # and log output go to stderr. A third argument (even "") counts as the default,
 # which makes the value optional in non-interactive mode.
 prompt_and_save() {
   local env_var="$1" prompt="$2" default_value="${3:-}" save_config="${4:-true}"
-  local has_default=true response=""
+  local has_default=true response="" secret_value=""
 
   [[ $# -ge 3 ]] || has_default=false
 
   # Environment variable already set?
   if [[ -n "${!env_var:-}" ]]; then
     printf '%s\n' "${!env_var}"
+    return 0
+  fi
+
+  # Stored in desktop keyring via secret-tool? (Never duplicated into user.conf.)
+  if secret_value=$(lookup_secret "$env_var"); then
+    log "Using $env_var from secret-tool" >&2
+    export "$env_var"="$secret_value"
+    printf '%s\n' "$secret_value"
     return 0
   fi
 
@@ -116,8 +140,8 @@ prompt_and_save() {
 
   export "$env_var"="$response"
 
-  # Offer to save (skip sensitive values).
-  if [[ "$save_config" == "true" && ! "$env_var" =~ (PASSPHRASE|PASSWORD|TOKEN|SECRET) ]]; then
+  # Offer to save (skip empty and sensitive values).
+  if [[ -n "$response" && "$save_config" == "true" && ! "$env_var" =~ (PASSPHRASE|PASSWORD|TOKEN|SECRET) ]]; then
     if [[ "${NON_INTERACTIVE:-false}" != "true" ]]; then
       if confirm_yes "Save $env_var for future use?"; then
         mkdir -p "$USER_CONFIG_DIR"

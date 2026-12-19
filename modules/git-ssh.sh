@@ -6,12 +6,13 @@ mod::git-ssh() {
 
   source "$WS_ROOT/config/ssh-hosts.conf"
 
-  # --- Git config -----------------------------------------------------------
+  # --- Git config (work / global) -------------------------------------------
+  local email_re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   local git_name git_email
-  git_name=$(prompt_and_save "GIT_NAME" "Enter your Git name") || die "GIT_NAME is required"
-  git_email=$(prompt_and_save "GIT_EMAIL" "Enter your Git email") || die "GIT_EMAIL is required"
+  git_name=$(prompt_and_save "GIT_NAME" "Enter your work (global) Git name") || die "GIT_NAME is required"
+  git_email=$(prompt_and_save "GIT_EMAIL" "Enter your work (global) Git email") || die "GIT_EMAIL is required"
 
-  if ! [[ "$git_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+  if ! [[ "$git_email" =~ $email_re ]]; then
     die "Invalid email format: $git_email"
   fi
 
@@ -21,7 +22,43 @@ mod::git-ssh() {
   git config --global init.defaultBranch >/dev/null 2>&1 || git config --global init.defaultBranch main
   git config --global pull.rebase >/dev/null 2>&1       || git config --global pull.rebase false
   git config --global core.autocrlf >/dev/null 2>&1      || git config --global core.autocrlf input
-  log "Git configured for $git_name <$git_email>"
+  log "Git global (work) configured for $git_name <$git_email>"
+
+  # --- Git config (personal / conditional via includeIf) --------------------
+  local personal_email personal_name personal_dir personal_cfg="$HOME/.gitconfig-personal"
+  personal_email=$(prompt_and_save "GIT_PERSONAL_EMAIL" "Enter your personal Git email (Enter to skip)" "") || personal_email=""
+
+  if [[ -n "$personal_email" ]]; then
+    if ! [[ "$personal_email" =~ $email_re ]]; then
+      die "Invalid personal email format: $personal_email"
+    fi
+
+    personal_name=$(prompt_and_save "GIT_PERSONAL_NAME" "Enter your personal Git name (Enter to reuse work name)" "") || personal_name=""
+    personal_name="${personal_name:-$git_name}"
+
+    personal_dir=$(prompt_and_save "GIT_PERSONAL_DIR" "Enter directory for personal Git repos (e.g. ~/Projects/Personal)" "") || personal_dir=""
+    [[ -n "$personal_dir" ]] || die "GIT_PERSONAL_DIR is required when GIT_PERSONAL_EMAIL is set"
+
+    # Expand leading ~ and normalize trailing slashes so includeIf matches subdirectories.
+    if [[ "$personal_dir" == "~" ]]; then
+      personal_dir="$HOME"
+    elif [[ "$personal_dir" == "~/"* ]]; then
+      personal_dir="$HOME/${personal_dir#"~/"}"
+    fi
+    while [[ "$personal_dir" != "/" && "$personal_dir" == */ ]]; do
+      personal_dir="${personal_dir%/}"
+    done
+    [[ "$personal_dir" == /* ]] || die "GIT_PERSONAL_DIR must be an absolute path or start with ~/: $personal_dir"
+
+    backup_file "$personal_cfg"
+    git config --file "$personal_cfg" user.name "$personal_name" || die "Failed to set personal git user.name"
+    git config --file "$personal_cfg" user.email "$personal_email" || die "Failed to set personal git user.email"
+    git config --global "includeIf.gitdir:${personal_dir}/**.path" "$personal_cfg" \
+      || die "Failed to add includeIf directive to ~/.gitconfig"
+    log "Git personal identity configured for $personal_name <$personal_email> in ${personal_dir}/**"
+  else
+    log "Personal Git identity not set, skipping ~/.gitconfig-personal"
+  fi
 
   # --- SSH passphrase -------------------------------------------------------
   # Validated before any key is generated: ssh-keygen rejects passphrases
@@ -33,6 +70,11 @@ mod::git-ssh() {
       die "SSH_PASSPHRASE must be empty or at least $min_passphrase characters (ssh-keygen minimum)"
     fi
     log "Using SSH passphrase from environment variable"
+  elif ssh_passphrase=$(lookup_secret "SSH_PASSPHRASE"); then
+    if (( ${#ssh_passphrase} < min_passphrase )); then
+      die "SSH_PASSPHRASE from secret-tool must be at least $min_passphrase characters (ssh-keygen minimum)"
+    fi
+    log "Using SSH passphrase from secret-tool"
   elif [[ "${NON_INTERACTIVE:-false}" == "true" ]]; then
     log_warning "Non-interactive mode: SSH keys will be generated without passphrase"
   else
