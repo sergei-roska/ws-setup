@@ -140,8 +140,8 @@ prompt_and_save() {
 
   export "$env_var"="$response"
 
-  # Offer to save (skip sensitive values).
-  if [[ "$save_config" == "true" && ! "$env_var" =~ (PASSPHRASE|PASSWORD|TOKEN|SECRET) ]]; then
+  # Offer to save (skip empty and sensitive values).
+  if [[ -n "$response" && "$save_config" == "true" && ! "$env_var" =~ (PASSPHRASE|PASSWORD|TOKEN|SECRET) ]]; then
     if [[ "${NON_INTERACTIVE:-false}" != "true" ]]; then
       if confirm_yes "Save $env_var for future use?"; then
         mkdir -p "$USER_CONFIG_DIR"
