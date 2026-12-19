@@ -21,6 +21,29 @@ Web development environment setup for Ubuntu — single entry point, modular arc
 ./install.sh --list
 ```
 
+### Unattended Setup with `secret-tool`
+
+You can pre-store credentials in the desktop keyring (`libsecret-tools`) so
+`./install.sh --yes` runs without prompting:
+
+```bash
+secret-tool store --label="ws-setup SUDO_PASSWORD"  credential SUDO_PASSWORD
+secret-tool store --label="ws-setup GIT_NAME"       credential GIT_NAME
+secret-tool store --label="ws-setup GIT_EMAIL"      credential GIT_EMAIL
+secret-tool store --label="ws-setup SSH_PASSPHRASE" credential SSH_PASSPHRASE
+
+./install.sh --yes
+
+# Optional: remove the sudo password from the keyring when done
+secret-tool clear credential SUDO_PASSWORD
+```
+
+Lookup priority is: environment variable → `secret-tool lookup credential <KEY>`
+→ `~/.config/workspace-scripts/user.conf` → interactive prompt. Values from
+`secret-tool` are never written to `user.conf`, and `SUDO_PASSWORD` /
+`SSH_PASSPHRASE` are never exported or logged. If `secret-tool` or D-Bus is
+unavailable, the installer falls back to the normal flow.
+
 ## Project Structure
 
 ```text

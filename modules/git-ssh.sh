@@ -33,6 +33,11 @@ mod::git-ssh() {
       die "SSH_PASSPHRASE must be empty or at least $min_passphrase characters (ssh-keygen minimum)"
     fi
     log "Using SSH passphrase from environment variable"
+  elif ssh_passphrase=$(lookup_secret "SSH_PASSPHRASE"); then
+    if (( ${#ssh_passphrase} < min_passphrase )); then
+      die "SSH_PASSPHRASE from secret-tool must be at least $min_passphrase characters (ssh-keygen minimum)"
+    fi
+    log "Using SSH passphrase from secret-tool"
   elif [[ "${NON_INTERACTIVE:-false}" == "true" ]]; then
     log_warning "Non-interactive mode: SSH keys will be generated without passphrase"
   else
