@@ -29,6 +29,7 @@ filled-in `secrets-store.sh` is gitignored), replace `"***"` with your values,
 run it, and remove the local copy:
 
 ```bash
+sudo apt install -y libsecret-tools
 cp secrets-store.example.sh secrets-store.sh
 chmod 600 secrets-store.sh
 $EDITOR secrets-store.sh
