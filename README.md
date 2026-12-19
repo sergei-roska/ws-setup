@@ -27,15 +27,15 @@ You can pre-store credentials in the desktop keyring (`libsecret-tools`) so
 `./install.sh --yes` runs without prompting:
 
 ```bash
-secret-tool store --label="ws-setup SUDO_PASSWORD"      credential SUDO_PASSWORD
-secret-tool store --label="ws-setup GIT_NAME"           credential GIT_NAME
-secret-tool store --label="ws-setup GIT_EMAIL"          credential GIT_EMAIL
+secret-tool store --label="SUDO_PASSWORD"      credential SUDO_PASSWORD
+secret-tool store --label="GIT_NAME"           credential GIT_NAME
+secret-tool store --label="GIT_EMAIL"          credential GIT_EMAIL
 # Optional: separate personal Git identity (leave unset to skip)
-secret-tool store --label="ws-setup GIT_PERSONAL_NAME"  credential GIT_PERSONAL_NAME
-secret-tool store --label="ws-setup GIT_PERSONAL_EMAIL" credential GIT_PERSONAL_EMAIL
-secret-tool store --label="ws-setup GIT_PERSONAL_DIR"   credential GIT_PERSONAL_DIR
+secret-tool store --label="GIT_PERSONAL_NAME"  credential GIT_PERSONAL_NAME
+secret-tool store --label="GIT_PERSONAL_EMAIL" credential GIT_PERSONAL_EMAIL
+secret-tool store --label="GIT_PERSONAL_DIR"   credential GIT_PERSONAL_DIR
 # Optional: SSH key passphrase (skip to generate keys without passphrase)
-secret-tool store --label="ws-setup SSH_PASSPHRASE"     credential SSH_PASSPHRASE
+secret-tool store --label="SSH_PASSPHRASE"     credential SSH_PASSPHRASE
 
 ./install.sh --yes
 
