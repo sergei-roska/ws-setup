@@ -1,0 +1,3 @@
+secrets-store.sh
+__pycache__/
+*.pyc
