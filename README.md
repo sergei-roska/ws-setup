@@ -30,10 +30,10 @@ You can pre-store credentials in the desktop keyring (`libsecret-tools`) so
 secret-tool store --label="SUDO_PASSWORD"      credential SUDO_PASSWORD
 secret-tool store --label="GIT_NAME"           credential GIT_NAME
 secret-tool store --label="GIT_EMAIL"          credential GIT_EMAIL
-# Optional: separate personal Git identity (leave unset to skip)
-secret-tool store --label="GIT_PERSONAL_NAME"  credential GIT_PERSONAL_NAME
-secret-tool store --label="GIT_PERSONAL_EMAIL" credential GIT_PERSONAL_EMAIL
-secret-tool store --label="GIT_PERSONAL_DIR"   credential GIT_PERSONAL_DIR
+# Optional: separate work Git identity (leave unset to skip)
+secret-tool store --label="GIT_WORK_NAME"      credential GIT_WORK_NAME
+secret-tool store --label="GIT_WORK_EMAIL"     credential GIT_WORK_EMAIL
+secret-tool store --label="GIT_WORK_DIR"       credential GIT_WORK_DIR
 # Optional: SSH key passphrase (skip to generate keys without passphrase)
 secret-tool store --label="SSH_PASSPHRASE"     credential SSH_PASSPHRASE
 
@@ -146,21 +146,21 @@ NPM_GLOBAL_PACKAGES=(
 )
 ```
 
-### Git Configuration (Work vs. Personal)
+### Git Configuration (Personal vs. Work)
 
-The `git-ssh` module supports a hybrid Git configuration to keep work and
-personal identities separate:
+The `git-ssh` module supports a hybrid Git configuration where your laptop is
+personal by default and only your work directory switches to your work identity:
 
-1. **Global Identity (Work):** Stored in `~/.gitconfig` using `GIT_NAME` and
-   `GIT_EMAIL` (required).
-2. **Contextual Identity (Personal, optional):** When `GIT_PERSONAL_EMAIL` is
-   provided, the module also requires `GIT_PERSONAL_DIR` (absolute path or
-   `~/...`), writes `~/.gitconfig-personal` (`GIT_PERSONAL_NAME` defaults to
-   `GIT_NAME` if omitted), and adds an `includeIf` rule to `~/.gitconfig`:
+1. **Global Identity (Personal):** Stored in `~/.gitconfig` using `GIT_NAME` and
+   `GIT_EMAIL` (required). Applies everywhere outside `GIT_WORK_DIR`.
+2. **Contextual Identity (Work, optional):** When `GIT_WORK_EMAIL` is provided,
+   the module also requires `GIT_WORK_DIR` (absolute path or `~/...`), writes
+   `~/.gitconfig-work` (`GIT_WORK_NAME` defaults to `GIT_NAME` if omitted), and
+   adds an `includeIf` rule to `~/.gitconfig`:
 
 ```ini
-[includeIf "gitdir:/home/user/Projects/Personal/**"]
-    path = /home/user/.gitconfig-personal
+[includeIf "gitdir:/home/user/Projects/**"]
+    path = /home/user/.gitconfig-work
 ```
 
 Values are resolved in order: environment variable → `secret-tool lookup
@@ -170,10 +170,10 @@ prompt.
 Example (non-interactive):
 
 ```bash
-GIT_NAME="Work Name" \
-GIT_EMAIL="me@company.com" \
-GIT_PERSONAL_EMAIL="me@personal.com" \
-GIT_PERSONAL_DIR="~/Projects/Personal" \
+GIT_NAME="Personal Name" \
+GIT_EMAIL="me@personal.com" \
+GIT_WORK_EMAIL="me@company.com" \
+GIT_WORK_DIR="~/Projects" \
 ./install.sh --only git-ssh --yes
 ```
 
@@ -197,11 +197,11 @@ OPTIONS:
   --help                   Show help
 
 ENVIRONMENT VARIABLES:
-  GIT_NAME                 Work (global) Git user name
-  GIT_EMAIL                Work (global) Git user email
-  GIT_PERSONAL_NAME        Personal Git user name (optional; defaults to GIT_NAME)
-  GIT_PERSONAL_EMAIL       Personal Git user email (optional; enables includeIf)
-  GIT_PERSONAL_DIR         Directory for personal Git repos (required with GIT_PERSONAL_EMAIL)
+  GIT_NAME                 Personal (global) Git user name
+  GIT_EMAIL                Personal (global) Git user email
+  GIT_WORK_NAME            Work Git user name (optional; defaults to GIT_NAME)
+  GIT_WORK_EMAIL           Work Git user email (optional; enables includeIf)
+  GIT_WORK_DIR             Directory for work Git repos (required with GIT_WORK_EMAIL)
   SSH_PASSPHRASE           SSH key passphrase (empty = no passphrase)
   APP_GROUPS               essential,dev,optional (default: essential)
   SNAP_APPS                essential | all | none | app1,app2

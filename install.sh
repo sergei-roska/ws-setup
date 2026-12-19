@@ -101,11 +101,11 @@ OPTIONS:
   --help                   Show this help message
 
 ENVIRONMENT VARIABLES:
-  GIT_NAME                 Work (global) Git user name
-  GIT_EMAIL                Work (global) Git user email
-  GIT_PERSONAL_NAME        Personal Git user name (optional; defaults to GIT_NAME)
-  GIT_PERSONAL_EMAIL       Personal Git user email (optional; enables includeIf)
-  GIT_PERSONAL_DIR         Directory for personal Git repos (required with GIT_PERSONAL_EMAIL)
+  GIT_NAME                 Personal (global) Git user name
+  GIT_EMAIL                Personal (global) Git user email
+  GIT_WORK_NAME            Work Git user name (optional; defaults to GIT_NAME)
+  GIT_WORK_EMAIL           Work Git user email (optional; enables includeIf)
+  GIT_WORK_DIR             Directory for work Git repos (required with GIT_WORK_EMAIL)
   SSH_PASSPHRASE           SSH key passphrase (empty = no passphrase)
   APP_GROUPS               Comma-separated: essential,dev,optional  (default: essential)
   SNAP_APPS                essential | all | none | app1,app2       (default: essential)
