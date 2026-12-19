@@ -6,11 +6,11 @@ mod::git-ssh() {
 
   source "$WS_ROOT/config/ssh-hosts.conf"
 
-  # --- Git config (work / global) -------------------------------------------
+  # --- Git config (personal / global default) -------------------------------
   local email_re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   local git_name git_email
-  git_name=$(prompt_and_save "GIT_NAME" "Enter your work (global) Git name") || die "GIT_NAME is required"
-  git_email=$(prompt_and_save "GIT_EMAIL" "Enter your work (global) Git email") || die "GIT_EMAIL is required"
+  git_name=$(prompt_and_save "GIT_NAME" "Enter your personal (global) Git name") || die "GIT_NAME is required"
+  git_email=$(prompt_and_save "GIT_EMAIL" "Enter your personal (global) Git email") || die "GIT_EMAIL is required"
 
   if ! [[ "$git_email" =~ $email_re ]]; then
     die "Invalid email format: $git_email"
@@ -22,42 +22,42 @@ mod::git-ssh() {
   git config --global init.defaultBranch >/dev/null 2>&1 || git config --global init.defaultBranch main
   git config --global pull.rebase >/dev/null 2>&1       || git config --global pull.rebase false
   git config --global core.autocrlf >/dev/null 2>&1      || git config --global core.autocrlf input
-  log "Git global (work) configured for $git_name <$git_email>"
+  log "Git global (personal) configured for $git_name <$git_email>"
 
-  # --- Git config (personal / conditional via includeIf) --------------------
-  local personal_email personal_name personal_dir personal_cfg="$HOME/.gitconfig-personal"
-  personal_email=$(prompt_and_save "GIT_PERSONAL_EMAIL" "Enter your personal Git email (Enter to skip)" "") || personal_email=""
+  # --- Git config (work / conditional via includeIf) ------------------------
+  local work_email work_name work_dir work_cfg="$HOME/.gitconfig-work"
+  work_email=$(prompt_and_save "GIT_WORK_EMAIL" "Enter your work Git email (Enter to skip)" "") || work_email=""
 
-  if [[ -n "$personal_email" ]]; then
-    if ! [[ "$personal_email" =~ $email_re ]]; then
-      die "Invalid personal email format: $personal_email"
+  if [[ -n "$work_email" ]]; then
+    if ! [[ "$work_email" =~ $email_re ]]; then
+      die "Invalid work email format: $work_email"
     fi
 
-    personal_name=$(prompt_and_save "GIT_PERSONAL_NAME" "Enter your personal Git name (Enter to reuse work name)" "") || personal_name=""
-    personal_name="${personal_name:-$git_name}"
+    work_name=$(prompt_and_save "GIT_WORK_NAME" "Enter your work Git name (Enter to reuse personal name)" "") || work_name=""
+    work_name="${work_name:-$git_name}"
 
-    personal_dir=$(prompt_and_save "GIT_PERSONAL_DIR" "Enter directory for personal Git repos (e.g. ~/Projects/Personal)" "") || personal_dir=""
-    [[ -n "$personal_dir" ]] || die "GIT_PERSONAL_DIR is required when GIT_PERSONAL_EMAIL is set"
+    work_dir=$(prompt_and_save "GIT_WORK_DIR" "Enter directory for work Git repos (e.g. ~/Projects)" "") || work_dir=""
+    [[ -n "$work_dir" ]] || die "GIT_WORK_DIR is required when GIT_WORK_EMAIL is set"
 
     # Expand leading ~ and normalize trailing slashes so includeIf matches subdirectories.
-    if [[ "$personal_dir" == "~" ]]; then
-      personal_dir="$HOME"
-    elif [[ "$personal_dir" == "~/"* ]]; then
-      personal_dir="$HOME/${personal_dir#"~/"}"
+    if [[ "$work_dir" == "~" ]]; then
+      work_dir="$HOME"
+    elif [[ "$work_dir" == "~/"* ]]; then
+      work_dir="$HOME/${work_dir#"~/"}"
     fi
-    while [[ "$personal_dir" != "/" && "$personal_dir" == */ ]]; do
-      personal_dir="${personal_dir%/}"
+    while [[ "$work_dir" != "/" && "$work_dir" == */ ]]; do
+      work_dir="${work_dir%/}"
     done
-    [[ "$personal_dir" == /* ]] || die "GIT_PERSONAL_DIR must be an absolute path or start with ~/: $personal_dir"
+    [[ "$work_dir" == /* ]] || die "GIT_WORK_DIR must be an absolute path or start with ~/: $work_dir"
 
-    backup_file "$personal_cfg"
-    git config --file "$personal_cfg" user.name "$personal_name" || die "Failed to set personal git user.name"
-    git config --file "$personal_cfg" user.email "$personal_email" || die "Failed to set personal git user.email"
-    git config --global "includeIf.gitdir:${personal_dir}/**.path" "$personal_cfg" \
+    backup_file "$work_cfg"
+    git config --file "$work_cfg" user.name "$work_name" || die "Failed to set work git user.name"
+    git config --file "$work_cfg" user.email "$work_email" || die "Failed to set work git user.email"
+    git config --global "includeIf.gitdir:${work_dir}/**.path" "$work_cfg" \
       || die "Failed to add includeIf directive to ~/.gitconfig"
-    log "Git personal identity configured for $personal_name <$personal_email> in ${personal_dir}/**"
+    log "Git work identity configured for $work_name <$work_email> in ${work_dir}/**"
   else
-    log "Personal Git identity not set, skipping ~/.gitconfig-personal"
+    log "Work Git identity not set, skipping ~/.gitconfig-work"
   fi
 
   # --- SSH passphrase -------------------------------------------------------
